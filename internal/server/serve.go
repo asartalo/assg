@@ -30,11 +30,34 @@ func buildForServer(config *config.Config, now time.Time, verbose bool) error {
 	return nil
 }
 
+type LrWrap struct {
+	lr            *lrserver.Server
+	startMu       sync.Mutex
+	serverStarted bool
+}
+
+func (l *LrWrap) ListenAndServe() error {
+	return l.lr.ListenAndServe()
+}
+
+func (l *LrWrap) Reload(file string) {
+	l.startMu.Lock()
+	defer l.startMu.Unlock()
+	if l.serverStarted {
+		l.lr.Reload(file)
+	}
+}
+
+func (l *LrWrap) MarkAsReady() {
+	l.startMu.Lock()
+	l.serverStarted = true
+	l.startMu.Unlock()
+}
+
 type Server struct {
 	Config  *config.Config
 	SrcDir  string
 	done    chan bool
-	startMu sync.Mutex
 	verbose bool
 }
 
@@ -52,8 +75,10 @@ func NewServer(srcDir string, includeDrafts bool, verbose bool) (*Server, error)
 	}, nil
 }
 
-func createLiveReloadServer() *lrserver.Server {
-	return lrserver.New(lrserver.DefaultName, lrserver.DefaultPort)
+func createLiveReloadServer() *LrWrap {
+	return &LrWrap{
+		lr: lrserver.New(lrserver.DefaultName, lrserver.DefaultPort),
+	}
 }
 
 func (s *Server) createServerBuilder(config *config.Config) func() {
@@ -98,19 +123,13 @@ func (s *Server) Start(ready chan bool) error {
 		errJoin(lr.ListenAndServe())
 	}()
 
-	s.startMu.Lock()
-	serverStarted := false
-	s.startMu.Unlock()
-
 	ignoreList := append([]string{serveDirectory}, config.ServerConfig.WatchIgnore...)
 	log.Printf("Ignoring: %v\n", ignoreList)
 
 	buildIt := s.createServerBuilder(config)
 	watcher, err := NewRecursiveWatcher(srcDir, ignoreList, func(eventName string) {
 		buildIt()
-		s.startMu.Lock()
-		defer s.startMu.Unlock()
-		if serverStarted && eventName != "" {
+		if eventName != "" {
 			lr.Reload(eventName)
 		}
 	})
@@ -130,9 +149,7 @@ func (s *Server) Start(ready chan bool) error {
 
 	go func() {
 		log.Printf("Serving %s on HTTP port: %d\n", serveDirectory, config.ServerConfig.Port)
-		s.startMu.Lock()
-		serverStarted = true
-		s.startMu.Unlock()
+		lr.MarkAsReady()
 		err := srv.ListenAndServe()
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errJoin(err)
