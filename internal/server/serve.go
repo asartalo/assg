@@ -56,7 +56,7 @@ func createLiveReloadServer() *lrserver.Server {
 	return lrserver.New(lrserver.DefaultName, lrserver.DefaultPort)
 }
 
-func (s *Server) createServerBuilder(config *config.Config, lr *lrserver.Server) func() {
+func (s *Server) createServerBuilder(config *config.Config) func() {
 	return func() {
 		err := buildForServer(config, time.Now(), s.verbose)
 		if err != nil {
@@ -87,22 +87,25 @@ func (s *Server) Start(ready chan bool) error {
 		return err
 	}
 
+	errJoin := func(newErr error) {
+		err = errors.Join(newErr, err)
+	}
+
 	serveDirectory := config.OutputDirectory
 
 	lr := createLiveReloadServer()
 	go func() {
-		err = errors.Join(lr.ListenAndServe(), err)
+		errJoin(lr.ListenAndServe())
 	}()
 
 	s.startMu.Lock()
 	serverStarted := false
 	s.startMu.Unlock()
 
-	buildIt := s.createServerBuilder(config, lr)
-
-	ignoreList := append([]string{}, config.OutputDirectory)
-	ignoreList = append(ignoreList, config.ServerConfig.WatchIgnore...)
+	ignoreList := append([]string{serveDirectory}, config.ServerConfig.WatchIgnore...)
 	log.Printf("Ignoring: %v\n", ignoreList)
+
+	buildIt := s.createServerBuilder(config)
 	watcher, err := NewRecursiveWatcher(srcDir, ignoreList, func(eventName string) {
 		buildIt()
 		s.startMu.Lock()
@@ -117,12 +120,11 @@ func (s *Server) Start(ready chan bool) error {
 	}
 
 	defer func() {
-		err = errors.Join(watcher.Close(), err)
+		errJoin(watcher.Close())
 	}()
 	srv := s.createMainServer(config)
 
 	buildIt()
-
 	log.Println("Initial build done")
 	ready <- true
 
@@ -131,8 +133,9 @@ func (s *Server) Start(ready chan bool) error {
 		s.startMu.Lock()
 		serverStarted = true
 		s.startMu.Unlock()
-		err = srv.ListenAndServe()
-		if err != nil && err != http.ErrServerClosed {
+		err := srv.ListenAndServe()
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errJoin(err)
 			log.Println(err)
 		}
 	}()
@@ -141,23 +144,29 @@ func (s *Server) Start(ready chan bool) error {
 	log.Println("Shutting down server...")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer func() {
+	cleanupFn := func() {
 		// extra handling here
 		err := watcher.Close()
 		if err != nil {
-			log.Fatalf("Failed to close watcher cleanly:%v+", err)
+			errJoin(err)
+			log.Printf("Failed to close watcher cleanly:%v+", err)
 		}
+
 		log.Println("Cleaning up...")
 		err = os.RemoveAll(serveDirectory)
 		if err != nil {
-			log.Fatalf("Unable to clear serve directory:%v+", err)
+			errJoin(err)
+			log.Printf("Unable to clear serve directory:%v+", err)
 		}
 
 		cancel()
-	}()
+	}
 
-	if err := srv.Shutdown(ctx); err != nil {
-		log.Fatalf("Server Shutdown Failed:%+v", err)
+	defer cleanupFn()
+
+	if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		errJoin(err)
+		log.Printf("Server Shutdown Failed:%+v", err)
 	}
 
 	return err
