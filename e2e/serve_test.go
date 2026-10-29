@@ -44,9 +44,17 @@ func TestServer(t *testing.T) {
 	}
 
 	ready := make(chan bool)
-	go srv.Start(ready)
+	go func() {
+		err = srv.Start(ready)
+	}()
+
 	log.Println("Server started")
-	defer srv.Stop()
+	defer func() {
+		srv.Stop()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}()
 	<-ready
 
 	log.Println("Checking the site")

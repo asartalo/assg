@@ -51,13 +51,24 @@ func NewRecursiveWatcher(directory string, ignore []string, callback func(name s
 }
 
 func (r *RecursiveWatcher) watchDirectory(directory string) {
-	r.watcher.Add(directory)
+	err := r.watcher.Add(directory)
+	if err != nil {
+		log.Println(err)
+		return
+	}
+
 	file, err := os.Open(directory)
 	if err != nil {
 		log.Println(err)
 		return
 	}
-	defer file.Close()
+
+	defer func() {
+		err = file.Close()
+		if err != nil {
+			log.Println(err)
+		}
+	}()
 
 	files, err := file.Readdir(-1)
 	if err != nil {
@@ -95,7 +106,10 @@ func (r *RecursiveWatcher) start() {
 				}
 
 				if event.Op&fsnotify.Remove == fsnotify.Remove {
-					r.watcher.Remove(event.Name)
+					err = r.watcher.Remove(event.Name)
+					if err != nil {
+						log.Println("error:", err)
+					}
 					debouncedCallback(event.Name)
 				} else if event.Op&fsnotify.Write == fsnotify.Write {
 					debouncedCallback(event.Name)
@@ -110,6 +124,6 @@ func (r *RecursiveWatcher) start() {
 	}()
 }
 
-func (r *RecursiveWatcher) Close() {
-	r.watcher.Close()
+func (r *RecursiveWatcher) Close() error {
+	return r.watcher.Close()
 }

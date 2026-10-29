@@ -2,6 +2,7 @@ package generator
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	htmltpl "html/template"
 	"io/fs"
@@ -384,14 +385,18 @@ func copyFile(from, to string) error {
 	if err != nil {
 		return err
 	}
-	defer source.Close()
+	defer func() {
+		err = errors.Join(source.Close(), err)
+	}()
 
 	// open destinationPath for writing
 	destination, err := os.OpenFile(to, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
 	if err != nil {
 		return err
 	}
-	defer destination.Close()
+	defer func() {
+		err = errors.Join(destination.Close(), err)
+	}()
 
 	// copy file
 	_, err = destination.ReadFrom(source)

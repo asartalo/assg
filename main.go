@@ -18,7 +18,10 @@ var rootCmd = &cobra.Command{
 		"projects.\n\n" +
 		"Visit https://codeberg.org/asartalo/assg for the source and for more information.",
 	Run: func(cmd *cobra.Command, args []string) {
-		cmd.Help()
+		err := cmd.Help()
+		if err != nil {
+			fmt.Println("Error:", err)
+		}
 	},
 }
 

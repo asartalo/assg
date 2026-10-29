@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -51,48 +52,22 @@ func NewServer(srcDir string, includeDrafts bool, verbose bool) (*Server, error)
 	}, nil
 }
 
-func (s *Server) Start(ready chan bool) error {
-	srcDir := s.SrcDir
-	includeDrafts := s.Config.IncludeDrafts
+func createLiveReloadServer() *lrserver.Server {
+	return lrserver.New(lrserver.DefaultName, lrserver.DefaultPort)
+}
 
-	config, err := LoadServeConfiguration(srcDir, includeDrafts)
-	if err != nil {
-		return err
-	}
-
-	serveDirectory := config.OutputDirectory
-
-	lr := lrserver.New(lrserver.DefaultName, lrserver.DefaultPort)
-	go lr.ListenAndServe()
-
-	s.startMu.Lock()
-	serverStarted := false
-	s.startMu.Unlock()
-
-	buildIt := func(eventName string) {
+func (s *Server) createServerBuilder(config *config.Config, lr *lrserver.Server) func() {
+	return func() {
 		err := buildForServer(config, time.Now(), s.verbose)
 		if err != nil {
+			// Build errors only need to be logged
 			log.Println(err)
-		} else {
-			s.startMu.Lock()
-			defer s.startMu.Unlock()
-			if serverStarted && eventName != "" {
-				lr.Reload(eventName)
-			}
 		}
 	}
+}
 
-	ignoreList := append([]string{}, config.OutputDirectory)
-	ignoreList = append(ignoreList, config.ServerConfig.WatchIgnore...)
-	log.Printf("Ignoring: %v\n", ignoreList)
-	watcher, err := NewRecursiveWatcher(srcDir, ignoreList, buildIt)
-
-	if err != nil {
-		return err
-	}
-	defer watcher.Close()
-
-	fileServer := http.FileServer(http.Dir(serveDirectory))
+func (s *Server) createMainServer(config *config.Config) *http.Server {
+	fileServer := http.FileServer(http.Dir(config.OutputDirectory))
 	mux := http.NewServeMux()
 	mux.Handle("/", fileServer)
 
@@ -102,12 +77,57 @@ func (s *Server) Start(ready chan bool) error {
 		Handler: mux,
 	}
 
-	buildIt("")
+	return srv
+}
+
+func (s *Server) Start(ready chan bool) error {
+	srcDir := s.SrcDir
+	config, err := LoadServeConfiguration(srcDir, s.Config.IncludeDrafts)
+	if err != nil {
+		return err
+	}
+
+	serveDirectory := config.OutputDirectory
+
+	lr := createLiveReloadServer()
+	go func() {
+		err = errors.Join(lr.ListenAndServe(), err)
+	}()
+
+	s.startMu.Lock()
+	serverStarted := false
+	s.startMu.Unlock()
+
+	buildIt := s.createServerBuilder(config, lr)
+
+	ignoreList := append([]string{}, config.OutputDirectory)
+	ignoreList = append(ignoreList, config.ServerConfig.WatchIgnore...)
+	log.Printf("Ignoring: %v\n", ignoreList)
+	watcher, err := NewRecursiveWatcher(srcDir, ignoreList, func(eventName string) {
+		buildIt()
+		s.startMu.Lock()
+		defer s.startMu.Unlock()
+		if serverStarted && eventName != "" {
+			lr.Reload(eventName)
+		}
+	})
+
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		err = errors.Join(watcher.Close(), err)
+	}()
+	srv := s.createMainServer(config)
+
+	buildIt()
+
 	log.Println("Initial build done")
 	ready <- true
 
 	go func() {
-		log.Printf("Serving %s on HTTP port: %s\n", serveDirectory, port)
+		log.Printf("Serving %s on HTTP port: %d\n", serveDirectory, config.ServerConfig.Port)
 		s.startMu.Lock()
 		serverStarted = true
 		s.startMu.Unlock()
@@ -123,9 +143,12 @@ func (s *Server) Start(ready chan bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer func() {
 		// extra handling here
-		watcher.Close()
+		err := watcher.Close()
+		if err != nil {
+			log.Fatalf("Failed to close watcher cleanly:%v+", err)
+		}
 		log.Println("Cleaning up...")
-		err := os.RemoveAll(serveDirectory)
+		err = os.RemoveAll(serveDirectory)
 		if err != nil {
 			log.Fatalf("Unable to clear serve directory:%v+", err)
 		}
@@ -137,7 +160,7 @@ func (s *Server) Start(ready chan bool) error {
 		log.Fatalf("Server Shutdown Failed:%+v", err)
 	}
 
-	return nil
+	return err
 }
 
 func (s *Server) Stop() {

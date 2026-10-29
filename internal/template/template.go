@@ -147,20 +147,23 @@ func (e *Engine) LoadTemplates(templateDir string) error {
 			}
 
 			atmpl := tmpTemplate.New(ref)
-			atmpl.Parse(refInfo.Contents)
+			_, err = atmpl.Parse(refInfo.Contents)
+			if err != nil {
+				return err
+			}
 		}
 
 		e.Templates[name] = tmpTemplate
 	}
 
 	redirectTmpl := template.New("_redirect")
-	redirectTmpl.Parse(redirectTemplate)
+	_, err = redirectTmpl.Parse(redirectTemplate)
 	e.Templates["_redirect"] = redirectTmpl
 
 	return err
 }
 
-func (e *Engine) RenderTemplate(name string, result io.Writer, data interface{}) error {
+func (e *Engine) RenderTemplate(name string, result io.Writer, data any) error {
 	b := bytes.NewBuffer([]byte{})
 	tmpl, ok := e.Templates[name]
 	if !ok {
