@@ -257,12 +257,13 @@ func (ag *AtomGenerator) createFeedEntry(page *content.WebPage) (*FeedEntry, err
 
 func (ag *AtomGenerator) AtomLinks() string {
 	var sb strings.Builder
+
 	for _, feed := range ag.Config.FeedsForContent {
-		sb.WriteString(fmt.Sprintf(
+		fmt.Fprintf(&sb,
 			`<link rel="alternate" title="%s" type="application/atom+xml" href="%s">`,
 			ag.feedTitle(feed),
 			ag.feedUrl(feed),
-		))
+		)
 	}
 
 	return sb.String()

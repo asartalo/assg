@@ -192,14 +192,15 @@ func (s *typographerParser) Parse(parent gast.Node, block text.Reader, pc parser
 	line, _ := block.PeekLine()
 	c := line[0]
 	if len(line) > 2 {
-		if c == '-' {
+		switch c {
+		case '-':
 			if s.Substitutions[EmDash] != nil && line[1] == '-' && line[2] == '-' { // ---
 				node := gast.NewString(s.Substitutions[EmDash])
 				node.SetCode(true)
 				block.Advance(3)
 				return node
 			}
-		} else if c == '.' {
+		case '.':
 			if s.Substitutions[Ellipsis] != nil && line[1] == '.' && line[2] == '.' { // ...
 				node := gast.NewString(s.Substitutions[Ellipsis])
 				node.SetCode(true)
@@ -207,6 +208,7 @@ func (s *typographerParser) Parse(parent gast.Node, block text.Reader, pc parser
 				return node
 			}
 			return nil
+
 		}
 	}
 	if len(line) > 1 {

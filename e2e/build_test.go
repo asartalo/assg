@@ -41,21 +41,25 @@ func TestFeeds(t *testing.T) {
 
 func RunBuildTest(fixture string, t *testing.T, verbose bool) {
 	t.Parallel()
+	as := assert.New(t)
+
 	cwd, err := os.Getwd()
 	fixtureDirectory := path.Join(cwd, "fixtures")
-	assert.NoError(t, err, "Unable to get working directory")
+	as.NoError(err, "Unable to get working directory")
 
 	publicDir, err := os.MkdirTemp("", fmt.Sprintf("%s-public", fixture))
-	assert.NoError(t, err, "Failed to create temp directory %s", publicDir)
-	defer os.RemoveAll(publicDir)
+	as.NoError(err, "Failed to create temp directory %s", publicDir)
+	defer func() {
+		as.NoError(os.RemoveAll(publicDir), "Test error when removing temporary publicDir")
+	}()
 
 	siteDir := path.Join(fixtureDirectory, fixture)
 	expectedDir := path.Join(siteDir, "public-expected")
 	now, err := time.Parse(time.RFC3339, "2024-03-01T10:00:00Z")
-	assert.NoError(t, err)
+	as.NoError(err)
 
 	err = commands.Build(siteDir, publicDir, false, verbose, now)
-	assert.NoError(t, err)
+	as.NoError(err)
 
 	assertDirContents(t, expectedDir, publicDir)
 }
