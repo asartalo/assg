@@ -1,4 +1,4 @@
 #!/bin/sh
 
-git ls-files -cdmo --exclude-standard | entr -dc go test ./...
+git ls-files -cdmo --exclude-standard | entr -dc ./runners.sh
 
