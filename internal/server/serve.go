@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"sync"
 	"time"
 
 	"codeberg.org/asartalo/assg/internal/config"
@@ -32,26 +31,19 @@ func buildForServer(config *config.Config, now time.Time, verbose bool) error {
 
 type LrWrap struct {
 	lr            *lrserver.Server
-	startMu       sync.Mutex
 	serverStarted bool
+	ReadyCh       chan bool
 }
 
 func (l *LrWrap) ListenAndServe() error {
+	<-l.ReadyCh
 	return l.lr.ListenAndServe()
 }
 
 func (l *LrWrap) Reload(file string) {
-	l.startMu.Lock()
-	defer l.startMu.Unlock()
 	if l.serverStarted {
 		l.lr.Reload(file)
 	}
-}
-
-func (l *LrWrap) MarkAsReady() {
-	l.startMu.Lock()
-	l.serverStarted = true
-	l.startMu.Unlock()
 }
 
 type Server struct {
@@ -77,7 +69,8 @@ func NewServer(srcDir string, includeDrafts bool, verbose bool) (*Server, error)
 
 func createLiveReloadServer() *LrWrap {
 	return &LrWrap{
-		lr: lrserver.New(lrserver.DefaultName, lrserver.DefaultPort),
+		lr:      lrserver.New(lrserver.DefaultName, lrserver.DefaultPort),
+		ReadyCh: make(chan bool),
 	}
 }
 
@@ -116,6 +109,17 @@ func (s *Server) Start(ready chan bool) error {
 		err = errors.Join(newErr, err)
 	}
 
+	logJoinErr := func(err error, fmt string) {
+		if err != nil {
+			errJoin(err)
+			if fmt != "" {
+				log.Printf(fmt, err)
+			} else {
+				log.Println(err)
+			}
+		}
+	}
+
 	serveDirectory := config.OutputDirectory
 
 	lr := createLiveReloadServer()
@@ -149,11 +153,10 @@ func (s *Server) Start(ready chan bool) error {
 
 	go func() {
 		log.Printf("Serving %s on HTTP port: %d\n", serveDirectory, config.ServerConfig.Port)
-		lr.MarkAsReady()
+		lr.ReadyCh <- true
 		err := srv.ListenAndServe()
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errJoin(err)
-			log.Println(err)
+			logJoinErr(err, "")
 		}
 	}()
 
@@ -163,18 +166,10 @@ func (s *Server) Start(ready chan bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	cleanupFn := func() {
 		// extra handling here
-		err := watcher.Close()
-		if err != nil {
-			errJoin(err)
-			log.Printf("Failed to close watcher cleanly:%v+", err)
-		}
+		logJoinErr(watcher.Close(), "Failed to close watcher cleanly:%v+")
 
 		log.Println("Cleaning up...")
-		err = os.RemoveAll(serveDirectory)
-		if err != nil {
-			errJoin(err)
-			log.Printf("Unable to clear serve directory:%v+", err)
-		}
+		logJoinErr(os.RemoveAll(serveDirectory), "Unable to clear serve directory:%v+")
 
 		cancel()
 	}
@@ -182,8 +177,7 @@ func (s *Server) Start(ready chan bool) error {
 	defer cleanupFn()
 
 	if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		errJoin(err)
-		log.Printf("Server Shutdown Failed:%+v", err)
+		logJoinErr(err, "Server Shutdown Failed:%+v")
 	}
 
 	return err
