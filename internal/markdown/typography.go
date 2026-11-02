@@ -23,6 +23,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+// nolint
 package markdown
 
 import (
@@ -53,6 +54,7 @@ func getUnclosedCounter(pc parser.Context) *unclosedCounter {
 		v = &unclosedCounter{}
 		pc.Set(uncloseCounterKey, v)
 	}
+
 	return v.(*unclosedCounter)
 }
 
@@ -108,7 +110,7 @@ func newDefaultSubstitutions() [][]byte {
 }
 
 // SetOption implements SetOptioner.
-func (b *TypographerConfig) SetOption(name parser.OptionName, value interface{}) {
+func (b *TypographerConfig) SetOption(name parser.OptionName, value any) {
 	switch name {
 	case optTypographicSubstitutions:
 		b.Substitutions = value.([][]byte)
@@ -181,6 +183,7 @@ func NewTypographerParser(opts ...TypographerOption) parser.InlineParser {
 	for _, o := range opts {
 		o.SetTypographerOption(&p.TypographerConfig)
 	}
+
 	return p
 }
 
@@ -190,6 +193,7 @@ func (s *typographerParser) Trigger() []byte {
 
 func (s *typographerParser) Parse(parent gast.Node, block text.Reader, pc parser.Context) gast.Node {
 	line, _ := block.PeekLine()
+
 	c := line[0]
 	if len(line) > 2 {
 		switch c {
@@ -198,6 +202,7 @@ func (s *typographerParser) Parse(parent gast.Node, block text.Reader, pc parser
 				node := gast.NewString(s.Substitutions[EmDash])
 				node.SetCode(true)
 				block.Advance(3)
+
 				return node
 			}
 		case '.':
@@ -205,43 +210,54 @@ func (s *typographerParser) Parse(parent gast.Node, block text.Reader, pc parser
 				node := gast.NewString(s.Substitutions[Ellipsis])
 				node.SetCode(true)
 				block.Advance(3)
+
 				return node
 			}
-			return nil
 
+			return nil
 		}
 	}
+
 	if len(line) > 1 {
 		if c == '<' {
 			if s.Substitutions[LeftAngleQuote] != nil && line[1] == '<' { // <<
 				node := gast.NewString(s.Substitutions[LeftAngleQuote])
 				node.SetCode(true)
 				block.Advance(2)
+
 				return node
 			}
+
 			return nil
 		} else if c == '>' {
 			if s.Substitutions[RightAngleQuote] != nil && line[1] == '>' { // >>
 				node := gast.NewString(s.Substitutions[RightAngleQuote])
 				node.SetCode(true)
 				block.Advance(2)
+
 				return node
 			}
+
 			return nil
 		} else if s.Substitutions[EnDash] != nil && c == '-' && line[1] == '-' { // --
 			node := gast.NewString(s.Substitutions[EnDash])
 			node.SetCode(true)
 			block.Advance(2)
+
 			return node
 		}
 	}
+
 	if c == '\'' || c == '"' {
 		before := block.PrecendingCharacter()
+
 		d := parser.ScanDelimiter(line, before, 1, defaultTypographerDelimiterProcessor)
 		if d == nil {
 			return nil
 		}
+
 		counter := getUnclosedCounter(pc)
+
 		if c == '\'' {
 			if s.Substitutions[Apostrophe] != nil {
 				// Handle decade abbrevations such as '90s
@@ -251,10 +267,12 @@ func (s *typographerParser) Parse(parent gast.Node, block text.Reader, pc parser
 					if len(line) > 4 {
 						after = util.ToRune(line, 4)
 					}
+
 					if len(line) == 3 || util.IsSpaceRune(after) || util.IsPunctRune(after) {
 						node := gast.NewString(s.Substitutions[Apostrophe])
 						node.SetCode(true)
 						block.Advance(1)
+
 						return node
 					}
 				}
@@ -264,6 +282,7 @@ func (s *typographerParser) Parse(parent gast.Node, block text.Reader, pc parser
 					node := gast.NewString(s.Substitutions[Apostrophe])
 					node.SetCode(true)
 					block.Advance(1)
+
 					return node
 				}
 				// Convert normal apostrophes. This is probably more flexible than necessary but
@@ -273,9 +292,11 @@ func (s *typographerParser) Parse(parent gast.Node, block text.Reader, pc parser
 					node := gast.NewString(s.Substitutions[Apostrophe])
 					node.SetCode(true)
 					block.Advance(1)
+
 					return node
 				}
 			}
+
 			if s.Substitutions[LeftSingleQuote] != nil && d.CanOpen && !d.CanClose {
 				nt := LeftSingleQuote
 				// special cases: Alice's, I'm, Don't, You'd
@@ -289,6 +310,7 @@ func (s *typographerParser) Parse(parent gast.Node, block text.Reader, pc parser
 					(len(line) < 4 || util.IsPunct(line[3]) || util.IsSpace(line[3])) {
 					nt = RightSingleQuote
 				}
+
 				if nt == LeftSingleQuote {
 					counter.Single++
 				}
@@ -296,8 +318,10 @@ func (s *typographerParser) Parse(parent gast.Node, block text.Reader, pc parser
 				node := gast.NewString(s.Substitutions[nt])
 				node.SetCode(true)
 				block.Advance(1)
+
 				return node
 			}
+
 			if s.Substitutions[RightSingleQuote] != nil {
 				// plural possesive and abbreviations: Smiths', doin'
 				if len(line) > 1 && unicode.IsSpace(util.ToRune(line, 0)) || unicode.IsPunct(util.ToRune(line, 0)) &&
@@ -305,32 +329,42 @@ func (s *typographerParser) Parse(parent gast.Node, block text.Reader, pc parser
 					node := gast.NewString(s.Substitutions[RightSingleQuote])
 					node.SetCode(true)
 					block.Advance(1)
+
 					return node
 				}
 			}
+
 			if s.Substitutions[RightSingleQuote] != nil && counter.Single > 0 {
 				isClose := d.CanClose && !d.CanOpen
+
 				maybeClose := d.CanClose && d.CanOpen && len(line) > 1 && unicode.IsPunct(util.ToRune(line, 1)) &&
 					(len(line) == 2 || (len(line) > 2 && util.IsPunct(line[2]) || util.IsSpace(line[2])))
 				if isClose || maybeClose {
 					node := gast.NewString(s.Substitutions[RightSingleQuote])
 					node.SetCode(true)
 					block.Advance(1)
+
 					counter.Single--
+
 					return node
 				}
 			}
 		}
+
 		if c == '"' {
 			if s.Substitutions[LeftDoubleQuote] != nil && d.CanOpen && !d.CanClose {
 				node := gast.NewString(s.Substitutions[LeftDoubleQuote])
 				node.SetCode(true)
 				block.Advance(1)
+
 				counter.Double++
+
 				return node
 			}
+
 			if s.Substitutions[RightDoubleQuote] != nil && counter.Double > 0 {
 				isClose := d.CanClose && !d.CanOpen
+
 				maybeClose := d.CanClose && d.CanOpen && len(line) > 1 && (unicode.IsPunct(util.ToRune(line, 1))) &&
 					(len(line) == 2 || (len(line) > 2 && util.IsPunct(line[2]) || util.IsSpace(line[2])))
 				if isClose || maybeClose {
@@ -338,15 +372,19 @@ func (s *typographerParser) Parse(parent gast.Node, block text.Reader, pc parser
 					if len(line) > 1 && line[1] == '"' && unicode.IsDigit(before) {
 						return nil
 					}
+
 					node := gast.NewString(s.Substitutions[RightDoubleQuote])
 					node.SetCode(true)
 					block.Advance(1)
+
 					counter.Double--
+
 					return node
 				}
 			}
 		}
 	}
+
 	return nil
 }
 

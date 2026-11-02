@@ -6,17 +6,20 @@ import (
 	"path"
 
 	"codeberg.org/asartalo/assg/internal/config"
+	"codeberg.org/asartalo/assg/internal/utils"
 )
 
 func LoadServeConfiguration(srcDir string, includeDrafts bool) (*config.Config, error) {
+	ef := utils.ErrorFormatter("loading server config error")
+
 	serveDirectory, err := os.MkdirTemp("", "public-assg")
 	if err != nil {
-		return nil, err
+		return nil, ef.WrapErr(err)
 	}
 
 	conf, err := config.Load(path.Join(srcDir, "config.toml"))
 	if err != nil {
-		return nil, err
+		return nil, ef.WrapErr(err)
 	}
 
 	conf.DevMode = true

@@ -6,17 +6,19 @@ import (
 	"syscall"
 
 	"codeberg.org/asartalo/assg/internal/server"
+	"codeberg.org/asartalo/assg/internal/utils"
 )
 
 func Serve(srcDir string, includeDrafts bool, verbose bool) error {
 	ready := make(chan bool)
 	stopSignal := make(chan os.Signal, 1)
 	errorChannel := make(chan error)
+
 	signal.Notify(stopSignal, os.Interrupt, syscall.SIGINT, syscall.SIGTERM)
 
 	srv, err := server.NewServer(srcDir, includeDrafts, verbose)
 	if err != nil {
-		return err
+		return utils.PassErr(err)
 	}
 
 	go func() {
@@ -30,5 +32,5 @@ func Serve(srcDir string, includeDrafts bool, verbose bool) error {
 		errorChannel <- err
 	}()
 
-	return <-errorChannel
+	return utils.PassErr(<-errorChannel)
 }

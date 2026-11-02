@@ -2,6 +2,7 @@ package generator
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	htmltpl "html/template"
 	"os"
@@ -11,6 +12,7 @@ import (
 
 	"codeberg.org/asartalo/assg/internal/config"
 	"codeberg.org/asartalo/assg/internal/content"
+	"codeberg.org/asartalo/assg/internal/utils"
 	"github.com/gertd/go-pluralize"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -28,7 +30,7 @@ func (pg *PageGenerator) Printf(format string, args ...any) {
 
 func (pg *PageGenerator) GeneratePage(page *content.WebPage, now time.Time) (err error) {
 	if page == nil {
-		return fmt.Errorf("page is nil")
+		return errors.New("page is nil")
 	}
 
 	pg.Printf("Generating page: %s\n", page.MarkdownPath)
@@ -86,11 +88,11 @@ func (pg *PageGenerator) GeneratePage(page *content.WebPage, now time.Time) (err
 		}
 	}
 
-	return
+	return err
 }
 
 func (pg *PageGenerator) GetTemplateToUse(page *content.WebPage) string {
-	templateToUse := DEFAULT_TEMPLATE
+	templateToUse := DefaultTemplate
 	parent := pg.hierarchy.GetParent(*page)
 
 	if page.FrontMatter.Template != "" {
@@ -104,6 +106,7 @@ func (pg *PageGenerator) GetTemplateToUse(page *content.WebPage) string {
 
 func (pg *PageGenerator) PageToTemplateContent(page *content.WebPage) TemplateContent {
 	summary := ""
+
 	actualSummary, err := page.Summary()
 	if err == nil {
 		summary = actualSummary
@@ -111,7 +114,7 @@ func (pg *PageGenerator) PageToTemplateContent(page *content.WebPage) TemplateCo
 
 	return TemplateContent{
 		FrontMatter: page.FrontMatter,
-		Content:     htmltpl.HTML(string(page.Content.String())),
+		Content:     htmltpl.HTML(page.Content.String()),
 		Config:      *pg.Config,
 		RootPath:    page.RootPath(),
 		Permalink:   pg.mg.FullUrl(page.RootPath()),
@@ -124,10 +127,11 @@ func (pg *PageGenerator) PagesToTemplateContents(indexPage *content.WebPage) [][
 	childPages := pg.hierarchy.GetChildren(*indexPage)
 
 	paginateBy := indexPage.FrontMatter.Index.PaginateBy
+
 	return PaginateTransform(childPages, paginateBy, pg.PageToTemplateContent)
 }
 
-func (pg *PageGenerator) GetSectionPages(indexPath string, max int, offset int) (sectionPages []TemplateContent) {
+func (pg *PageGenerator) GetSectionPages(indexPath string, maximum int, offset int) (sectionPages []TemplateContent) {
 	section := pg.hierarchy.GetPage(indexPath)
 	if section == nil {
 		return sectionPages
@@ -139,7 +143,7 @@ func (pg *PageGenerator) GetSectionPages(indexPath string, max int, offset int) 
 			continue
 		}
 
-		if i >= offset+max {
+		if i >= offset+maximum {
 			break
 		}
 
@@ -170,6 +174,7 @@ func (pg *PageGenerator) generateTaxonomyPages(
 	indexTemplateToUse := page.FrontMatter.Index.PageTemplate
 	pluralizer := pluralize.NewClient()
 	taxonomySingular := pluralizer.Singular(titleCaser(taxonomy))
+
 	for term, pages := range termMapping {
 		termDir := path.Join(pagePath, dashSpaces(term))
 		taxIndexFields := page.FrontMatter.Index
@@ -189,7 +194,7 @@ func (pg *PageGenerator) generateTaxonomyPages(
 			Content:     *new(bytes.Buffer),
 			MarkdownPath: path.Join(
 				page.RenderedPath(),
-				fmt.Sprintf("%s.md", dashSpaces(term)),
+				dashSpaces(term)+".md",
 			),
 		}
 
@@ -200,13 +205,12 @@ func (pg *PageGenerator) generateTaxonomyPages(
 			indexTemplateToUse,
 			PaginateTransform(pages, paginateBy, pg.PageToTemplateContent),
 		)
-
 		if err != nil {
 			return err
 		}
 	}
 
-	return
+	return err
 }
 
 func (pg *PageGenerator) generateChildPageData(
@@ -214,10 +218,11 @@ func (pg *PageGenerator) generateChildPageData(
 	parentPage *content.WebPage,
 	templateData TemplateContent,
 ) PaginatedTemplateContent {
-
 	prev := ""
 	prevPage := pg.hierarchy.GetPrevPage(parentPage, page)
+
 	var prevPageData TemplateContent
+
 	if prevPage != nil {
 		prev = prevPage.RootPath()
 		prevPageData = pg.PageToTemplateContent(prevPage)
@@ -225,7 +230,9 @@ func (pg *PageGenerator) generateChildPageData(
 
 	next := ""
 	nextPage := pg.hierarchy.GetNextPage(parentPage, page)
+
 	var nextPageData TemplateContent
+
 	if nextPage != nil {
 		next = nextPage.RootPath()
 		nextPageData = pg.PageToTemplateContent(nextPage)
@@ -246,19 +253,24 @@ func (pg *PageGenerator) renderPage(
 	templateToUse string,
 	canonical bool,
 ) error {
+	ef := utils.ErrorFormatter("page generator renderPage problem")
 	g := pg.mg
 	destinationDir := g.OutputPath(pagePath)
+
 	err := os.MkdirAll(destinationDir, 0755)
 	if err != nil {
-		return err
+		return ef.WrapErr(err)
 	}
 
 	pg.Printf("  Rendering page: %s\n", g.pathValue(templateData))
+
 	destinationPath := path.Join(destinationDir, "index.html")
+
 	destinationFile, err := os.OpenFile(destinationPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
 	if err != nil {
 		pg.Printf("Error creating file")
-		return err
+
+		return ef.WrapErr(err)
 	}
 
 	err = g.Tmpl.RenderTemplate(
@@ -266,23 +278,24 @@ func (pg *PageGenerator) renderPage(
 		destinationFile,
 		templateData,
 	)
-
 	if err != nil {
 		pg.Printf("Error rendering %s\n", destinationPath)
-		return err
+
+		return ef.WrapErr(err)
 	}
 
 	err = destinationFile.Close()
 	if err != nil {
 		pg.Printf("Error closing file %s\n", destinationPath)
-		return err
+
+		return ef.WrapErr(err)
 	}
 
 	if canonical {
 		g.renderedPaths = append(g.renderedPaths, content.RootPath(pagePath))
 	}
 
-	return err
+	return ef.WrapIfErr(err)
 }
 
 func (pg *PageGenerator) generateIndexPages(
@@ -294,6 +307,7 @@ func (pg *PageGenerator) generateIndexPages(
 ) (err error) {
 	g := pg.mg
 	pg.Printf("  Generating index pages for: %s\n", page.MarkdownPath)
+
 	pagingCount := len(pagingGroups)
 
 	// render redirect page
@@ -316,6 +330,7 @@ func (pg *PageGenerator) generateIndexPages(
 		}
 
 		prev := ""
+
 		if i > 0 {
 			if i == 1 {
 				prev = slashPath(page.RootPath())
@@ -325,6 +340,7 @@ func (pg *PageGenerator) generateIndexPages(
 		}
 
 		next := ""
+
 		if pagingCount > 1 {
 			lastIndex := pagingCount - 1
 			if i < lastIndex {
@@ -344,5 +360,5 @@ func (pg *PageGenerator) generateIndexPages(
 		err = pg.renderPage(indexTemplateData, destinPath, templateToUse, true)
 	}
 
-	return
+	return err
 }

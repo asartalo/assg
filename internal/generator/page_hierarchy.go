@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"codeberg.org/asartalo/assg/internal/content"
+	"codeberg.org/asartalo/assg/internal/utils"
 )
 
 type ContentNode struct {
@@ -43,19 +44,19 @@ func NewPageHierarchy(options ContentHierarchyOptions) *ContentHierarchy {
 	}
 }
 
-func (ph *ContentHierarchy) Clear(args ...interface{}) {
+func (ph *ContentHierarchy) Clear(args ...any) {
 	ph.Pages = make(map[string]*ContentNode)
 	ph.TaxonomyPage = make(map[string]*content.WebPage)
 	ph.StaticFiles = make(map[string]string)
 }
 
-func (ph *ContentHierarchy) Println(args ...interface{}) {
+func (ph *ContentHierarchy) Println(args ...any) {
 	if ph.verbose {
 		fmt.Println(args...)
 	}
 }
 
-func (ph *ContentHierarchy) Printf(format string, args ...interface{}) {
+func (ph *ContentHierarchy) Printf(format string, args ...any) {
 	if ph.verbose {
 		fmt.Printf(format, args...)
 	}
@@ -63,6 +64,7 @@ func (ph *ContentHierarchy) Printf(format string, args ...interface{}) {
 
 func (ph *ContentHierarchy) AddPage(page *content.WebPage) {
 	ph.Println("Adding page:", page.RenderedPath())
+
 	taxonomies := page.FrontMatter.Taxonomies
 	if ph.Taxonomies == nil {
 		ph.Taxonomies = make(map[string]TermMap)
@@ -73,9 +75,11 @@ func (ph *ContentHierarchy) AddPage(page *content.WebPage) {
 			if ph.Taxonomies[taxonomy] == nil {
 				ph.Taxonomies[taxonomy] = make(TermMap)
 			}
+
 			ph.Taxonomies[taxonomy][term] = append(ph.Taxonomies[taxonomy][term], page)
 		}
 	}
+
 	ph.Pages[page.RenderedPath()] = &ContentNode{
 		Page: page,
 	}
@@ -87,10 +91,13 @@ func (ph *ContentHierarchy) AddPage(page *content.WebPage) {
 }
 
 func (ph *ContentHierarchy) GatherContent(contentDir string) error {
+	ef := utils.ErrorFormatter("content hierarchy gather content problem")
+
 	ph.Clear()
+
 	err := filepath.WalkDir(contentDir, func(contentPath string, info fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			return utils.PassErr(err)
 		}
 
 		if info.IsDir() {
@@ -101,38 +108,42 @@ func (ph *ContentHierarchy) GatherContent(contentDir string) error {
 		} else {
 			relPath, err := filepath.Rel(contentDir, contentPath)
 			if err != nil {
-				return err
+				return utils.PassErr(err)
 			}
 
 			if isMarkdown(info) {
 				ph.Println("Processing markdown file:", relPath)
+
 				return ph.handleMarkdownFile(contentPath, relPath)
 			} else {
 				ph.AddStaticFile(relPath, contentPath)
+
 				return nil
 			}
 		}
 
 		return nil
 	})
-
 	if err != nil {
-		return err
+		return ef.WrapIfErr(err)
 	}
+
 	ph.Retree()
 
 	return nil
 }
 
 func (ph *ContentHierarchy) handleMarkdownFile(dPath string, relPath string) error {
+	ef := utils.ErrorFormatter("content hierarchy error handling markdown file")
+
 	fileContent, err := os.ReadFile(dPath)
 	if err != nil {
-		return err
+		return ef.WrapErr(err)
 	}
 
 	page, err := content.ParsePage(relPath, fileContent)
 	if err != nil {
-		return err
+		return ef.WrapErr(err)
 	}
 
 	if !page.IsDraft() || ph.includeDrafts {
@@ -154,6 +165,7 @@ func (ph *ContentHierarchy) SortedPages() []*content.WebPage {
 	}
 
 	slices.SortStableFunc(pages, comparePageByDate)
+
 	return pages
 }
 
@@ -176,6 +188,7 @@ func (ph *ContentHierarchy) Retree() {
 		ph.Println("  Checking:", path)
 		possibleParent := filepath.Dir(path)
 		parent := ""
+
 		_, ok := ph.Pages[possibleParent]
 		if ok {
 			ph.Println("  Parent found:", possibleParent)
@@ -186,6 +199,7 @@ func (ph *ContentHierarchy) Retree() {
 
 		node.Parent = parent
 	}
+
 	for taxonomy, termMap := range ph.Taxonomies {
 		for term, pages := range termMap {
 			slices.SortStableFunc(pages, comparePageByDate)
@@ -196,6 +210,7 @@ func (ph *ContentHierarchy) Retree() {
 
 func (ph *ContentHierarchy) GetChildren(page content.WebPage) []*content.WebPage {
 	path := page.RenderedPath()
+
 	if ph.childrenCache == nil {
 		ph.childrenCache = make(map[string][]*content.WebPage)
 	}
@@ -205,6 +220,7 @@ func (ph *ContentHierarchy) GetChildren(page content.WebPage) []*content.WebPage
 	}
 
 	children := []*content.WebPage{}
+
 	for _, node := range ph.Pages {
 		if node.Parent == path {
 			children = append(children, node.Page)
@@ -228,6 +244,7 @@ func (ph *ContentHierarchy) GetPage(path string) *content.WebPage {
 
 func (ph *ContentHierarchy) GetParent(page content.WebPage) *content.WebPage {
 	path := page.RenderedPath()
+
 	node, ok := ph.Pages[path]
 	if ok && node.Parent != "" {
 		return ph.Pages[node.Parent].Page

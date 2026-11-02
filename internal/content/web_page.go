@@ -9,6 +9,7 @@ import (
 
 	"codeberg.org/asartalo/assg/internal/markdown"
 	"codeberg.org/asartalo/assg/internal/template"
+	"codeberg.org/asartalo/assg/internal/utils"
 	"github.com/yuin/goldmark/parser"
 	"go.abhg.dev/goldmark/frontmatter"
 )
@@ -47,10 +48,11 @@ type FrontMatter struct {
 
 func (f FrontMatter) HasExtraData(key string) bool {
 	_, ok := f.Extra[key]
+
 	return ok
 }
 
-func (f FrontMatter) GetExtraData(key string) interface{} {
+func (f FrontMatter) GetExtraData(key string) any {
 	return f.Extra[key]
 }
 
@@ -93,16 +95,21 @@ func (p *WebPage) RootPath() string {
 }
 
 func (p *WebPage) Summary() (string, error) {
+	ef := utils.ErrorFormatter("WebPage.Summary()")
+
 	if p.contentSummary != "" {
 		return p.contentSummary, nil
 	}
 
 	summaryAvailable := firstNonEmptyString(p.FrontMatter.Summary, p.FrontMatter.Description)
 	rendered := bytes.Buffer{}
+
 	if summaryAvailable != "" {
 		context := parser.NewContext()
-		if err := markdown.Parser.Convert([]byte(summaryAvailable), &rendered, parser.WithContext(context)); err != nil {
-			return "", err
+
+		err := markdown.Parser.Convert([]byte(summaryAvailable), &rendered, parser.WithContext(context))
+		if err != nil {
+			return "", ef.WrapErr(err)
 		}
 
 		p.contentSummary = strings.TrimSpace(rendered.String())
@@ -115,17 +122,23 @@ func (p *WebPage) Summary() (string, error) {
 
 // ParsePage parses a Markdown file with TOML frontmatter.
 func ParsePage(path string, content []byte) (*WebPage, error) {
+	ef := utils.ErrorFormatter("ParsePage()")
+
 	var buf bytes.Buffer
+
 	context := parser.NewContext()
-	if err := markdown.Parser.Convert(content, &buf, parser.WithContext(context)); err != nil {
-		return nil, err
+
+	err := markdown.Parser.Convert(content, &buf, parser.WithContext(context))
+	if err != nil {
+		return nil, ef.WrapErr(err)
 	}
 
 	// Extract frontmatter from the context
 	fm := FrontMatter{}
 	if fmi := frontmatter.Get(context); fmi != nil {
-		if err := fmi.Decode(&fm); err != nil {
-			return nil, fmt.Errorf("failed to decode front matter: %v", err)
+		err := fmi.Decode(&fm)
+		if err != nil {
+			return nil, fmt.Errorf("failed to decode front matter: %w", ef.WrapErr(err))
 		}
 	}
 
@@ -140,6 +153,7 @@ func (p *WebPage) RenderedPath() string {
 
 	extension := filepath.Ext(p.MarkdownPath)
 	lastDotIndex := len(p.MarkdownPath) - len(extension)
+
 	return p.MarkdownPath[:lastDotIndex]
 }
 

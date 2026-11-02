@@ -1,11 +1,13 @@
 package server
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path"
 	"time"
 
+	"codeberg.org/asartalo/assg/internal/utils"
 	"github.com/bep/debounce"
 	"github.com/fsnotify/fsnotify"
 )
@@ -26,7 +28,7 @@ var commonIgnoreList = []string{
 func NewRecursiveWatcher(directory string, ignore []string, callback func(name string)) (*RecursiveWatcher, error) {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("new recursive watcher error: %w", err)
 	}
 
 	rWatcher := &RecursiveWatcher{
@@ -54,12 +56,14 @@ func (r *RecursiveWatcher) watchDirectory(directory string) {
 	err := r.watcher.Add(directory)
 	if err != nil {
 		log.Println(err)
+
 		return
 	}
 
 	file, err := os.Open(directory)
 	if err != nil {
 		log.Println(err)
+
 		return
 	}
 
@@ -73,6 +77,7 @@ func (r *RecursiveWatcher) watchDirectory(directory string) {
 	files, err := file.Readdir(-1)
 	if err != nil {
 		log.Println(err)
+
 		return
 	}
 
@@ -81,8 +86,20 @@ func (r *RecursiveWatcher) watchDirectory(directory string) {
 			if r.ignoreList[f.Name()] {
 				continue
 			}
+
 			r.watchDirectory(path.Join(directory, f.Name()))
 		}
+	}
+}
+
+func (r *RecursiveWatcher) watchDirectoryIfCreated(event fsnotify.Event) {
+	s, err := os.Stat(event.Name)
+	if err != nil || s == nil || !s.IsDir() {
+		return
+	}
+
+	if event.Op&fsnotify.Create == fsnotify.Create {
+		r.watchDirectory(event.Name)
 	}
 }
 
@@ -98,18 +115,14 @@ func (r *RecursiveWatcher) start() {
 		for {
 			select {
 			case event := <-r.watcher.Events:
-				s, err := os.Stat(event.Name)
-				if err == nil && s != nil && s.IsDir() {
-					if event.Op&fsnotify.Create == fsnotify.Create {
-						r.watchDirectory(event.Name)
-					}
-				}
+				r.watchDirectoryIfCreated(event)
 
 				if event.Op&fsnotify.Remove == fsnotify.Remove {
-					err = r.watcher.Remove(event.Name)
+					err := r.watcher.Remove(event.Name)
 					if err != nil {
 						log.Println("error:", err)
 					}
+
 					debouncedCallback(event.Name)
 				} else if event.Op&fsnotify.Write == fsnotify.Write {
 					debouncedCallback(event.Name)
@@ -125,5 +138,5 @@ func (r *RecursiveWatcher) start() {
 }
 
 func (r *RecursiveWatcher) Close() error {
-	return r.watcher.Close()
+	return utils.WrapIfErr("recursive watcher error: %v", r.watcher.Close())
 }

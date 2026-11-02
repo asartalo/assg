@@ -1,32 +1,34 @@
+// Package server provides a static file server for development
+//
+// The server includes live reload and automatic build features.
 package server
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"codeberg.org/asartalo/assg/internal/config"
 	"codeberg.org/asartalo/assg/internal/generator"
+	"codeberg.org/asartalo/assg/internal/utils"
 	"github.com/jaschaephraim/lrserver"
 )
 
 func buildForServer(config *config.Config, now time.Time, verbose bool) error {
+	ef := utils.ErrorFormatter("Building site for server error")
+
 	log.Println("Building site...")
+
 	gen, err := generator.New(config, verbose)
 	if err != nil {
-		return err
+		return ef.WrapErr(err)
 	}
 
-	err = gen.Build(now)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return ef.WrapIfErr(gen.Build(now))
 }
 
 type LrWrap struct {
@@ -37,7 +39,8 @@ type LrWrap struct {
 
 func (l *LrWrap) ListenAndServe() error {
 	<-l.ReadyCh
-	return l.lr.ListenAndServe()
+
+	return utils.WrapIfErr("live reload wrapper server error: %v", l.lr.ListenAndServe())
 }
 
 func (l *LrWrap) Reload(file string) {
@@ -89,7 +92,7 @@ func (s *Server) createMainServer(config *config.Config) *http.Server {
 	mux := http.NewServeMux()
 	mux.Handle("/", fileServer)
 
-	port := fmt.Sprintf("%d", config.ServerConfig.Port)
+	port := strconv.FormatInt(config.ServerConfig.Port, 10)
 	srv := &http.Server{
 		Addr:    ":" + port,
 		Handler: mux,
@@ -100,18 +103,22 @@ func (s *Server) createMainServer(config *config.Config) *http.Server {
 
 func (s *Server) Start(ready chan bool) error {
 	srcDir := s.SrcDir
+
 	config, err := LoadServeConfiguration(srcDir, s.Config.IncludeDrafts)
 	if err != nil {
 		return err
 	}
 
-	errJoin := func(newErr error) {
+	errJoin := func(newErr error) error {
 		err = errors.Join(newErr, err)
+
+		return err
 	}
 
 	logJoinErr := func(err error, fmt string) {
 		if err != nil {
 			errJoin(err)
+
 			if fmt != "" {
 				log.Printf(fmt, err)
 			} else {
@@ -131,13 +138,14 @@ func (s *Server) Start(ready chan bool) error {
 	log.Printf("Ignoring: %v\n", ignoreList)
 
 	buildIt := s.createServerBuilder(config)
+
 	watcher, err := NewRecursiveWatcher(srcDir, ignoreList, func(eventName string) {
 		buildIt()
+
 		if eventName != "" {
 			lr.Reload(eventName)
 		}
 	})
-
 	if err != nil {
 		return err
 	}
@@ -145,15 +153,19 @@ func (s *Server) Start(ready chan bool) error {
 	defer func() {
 		errJoin(watcher.Close())
 	}()
+
 	srv := s.createMainServer(config)
 
 	buildIt()
 	log.Println("Initial build done")
+
 	ready <- true
 
 	go func() {
 		log.Printf("Serving %s on HTTP port: %d\n", serveDirectory, config.ServerConfig.Port)
+
 		lr.ReadyCh <- true
+
 		err := srv.ListenAndServe()
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logJoinErr(err, "")
@@ -176,11 +188,12 @@ func (s *Server) Start(ready chan bool) error {
 
 	defer cleanupFn()
 
-	if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	err = srv.Shutdown(ctx)
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		logJoinErr(err, "Server Shutdown Failed:%+v")
 	}
 
-	return err
+	return errJoin(err)
 }
 
 func (s *Server) Stop() {

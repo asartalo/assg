@@ -31,16 +31,20 @@ var buildCmd = &cobra.Command{
 	Long:  `Generates the static site based on the content and templates.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		fmt.Println("Building site...")
+
 		srcDir, err := os.Getwd()
 		if err != nil {
 			fmt.Println("Error:", err)
+
 			return
 		}
 
 		outputDir := filepath.Join(srcDir, "public")
+
 		err = commands.Build(srcDir, outputDir, false, verbose, time.Now())
 		if err != nil {
 			fmt.Println("Error:", err)
+
 			return
 		}
 	},
@@ -54,12 +58,14 @@ var serveCmd = &cobra.Command{
 		srcDir, err := os.Getwd()
 		if err != nil {
 			fmt.Println("Error:", err)
+
 			return
 		}
 
 		err = commands.Serve(srcDir, false, verbose)
 		if err != nil {
 			fmt.Println("Error:", err)
+
 			return
 		}
 	},
@@ -68,7 +74,7 @@ var serveCmd = &cobra.Command{
 var includeDrafts bool
 var verbose bool
 
-func init() {
+func setup() {
 	rootCmd.AddCommand(buildCmd)
 	rootCmd.AddCommand(serveCmd)
 
@@ -79,7 +85,10 @@ func init() {
 }
 
 func main() {
-	if err := rootCmd.Execute(); err != nil {
+	setup()
+
+	err := rootCmd.Execute()
+	if err != nil {
 		fmt.Println(err)
 		os.Exit(1)
 	}

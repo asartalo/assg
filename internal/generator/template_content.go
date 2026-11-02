@@ -9,6 +9,7 @@ import (
 
 type TemplateContent struct {
 	content.FrontMatter
+
 	Content   htmltpl.HTML
 	Config    config.Config
 	Path      string
@@ -19,6 +20,7 @@ type TemplateContent struct {
 
 func (t TemplateContent) HasExtra(key string) bool {
 	_, ok := t.Extra[key]
+
 	return ok
 }
 
@@ -28,6 +30,7 @@ func (t TemplateContent) GetExtra(key string) any {
 
 type PaginatedTemplateContent struct {
 	TemplateContent
+
 	Prev     string
 	PrevPage TemplateContent
 	Next     string
@@ -36,6 +39,7 @@ type PaginatedTemplateContent struct {
 
 type IndexTemplateContent struct {
 	TemplateContent
+
 	Pages       []TemplateContent
 	Prev        string
 	Next        string

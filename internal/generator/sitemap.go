@@ -3,6 +3,8 @@ package generator
 import (
 	"encoding/xml"
 	"io"
+
+	"codeberg.org/asartalo/assg/internal/utils"
 )
 
 // Sitemap represents the sitemap of the site.
@@ -20,22 +22,24 @@ type SitemapUrl struct {
 
 // WriteXML writes the sitemap to the writer.
 func (s *Sitemap) WriteXML(wr io.Writer) error {
+	ef := utils.ErrorFormatter("sitemap writexml problem")
+
 	output, err := xml.MarshalIndent(s, "", "  ")
 	if err != nil {
-		return err
+		return ef.WrapErr(err)
 	}
 
 	_, err = wr.Write([]byte(xml.Header))
 	if err != nil {
-		return err
+		return ef.WrapErr(err)
 	}
 
 	_, err = wr.Write(output)
 	if err != nil {
-		return err
+		return ef.WrapErr(err)
 	}
 
 	_, err = wr.Write([]byte("\n"))
 
-	return err
+	return ef.WrapIfErr(err)
 }

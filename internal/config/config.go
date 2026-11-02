@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"codeberg.org/asartalo/assg/internal/utils"
 	"github.com/BurntSushi/toml"
 )
 
@@ -18,6 +19,7 @@ var cfExclusions = make(map[string][]string)
 
 func (cf ContentFeed) Exclusions() []string {
 	key := strings.Trim(cf.Exclude, " ")
+
 	ex, ok := cfExclusions[key]
 	if !ok {
 		splitted := strings.Split(cf.Exclude, ",")
@@ -38,6 +40,7 @@ var cfInclusions = make(map[string][]string)
 
 func (cf ContentFeed) Inclusions() []string {
 	key := strings.Trim(cf.Include, " ")
+
 	in, ok := cfInclusions[key]
 	if !ok {
 		splitted := strings.Split(cf.Include, ",")
@@ -119,9 +122,10 @@ func (c *Config) OutputDirectoryAbsolute() string {
 
 func Load(filename string) (*Config, error) {
 	var config Config
+
 	_, err := toml.DecodeFile(filename, &config)
 	if err != nil {
-		return nil, err
+		return nil, utils.WrapIfErr("Load()", err)
 	}
 
 	config.rootDirectory = filepath.Dir(filename)

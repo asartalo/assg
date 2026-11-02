@@ -1,7 +1,9 @@
+// Package generator provides custom generators for assg
 package generator
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	htmltpl "html/template"
@@ -17,6 +19,7 @@ import (
 	"codeberg.org/asartalo/assg/internal/config"
 	"codeberg.org/asartalo/assg/internal/content"
 	"codeberg.org/asartalo/assg/internal/template"
+	"codeberg.org/asartalo/assg/internal/utils"
 )
 
 type TermTTC map[string]*TaxonomyTermContent
@@ -35,8 +38,8 @@ type Generator struct {
 
 func defineFuncs(generator *Generator) htmltpl.FuncMap {
 	funcMap := make(htmltpl.FuncMap)
-	funcMap["sectionPages"] = func(indexPath string, max, offset int) []TemplateContent {
-		return generator.pg.GetSectionPages(indexPath, max, offset)
+	funcMap["sectionPages"] = func(indexPath string, maximum, offset int) []TemplateContent {
+		return generator.pg.GetSectionPages(indexPath, maximum, offset)
 	}
 
 	funcMap["sectionIndex"] = func(indexPath string) IndexTemplateContent {
@@ -44,6 +47,7 @@ func defineFuncs(generator *Generator) htmltpl.FuncMap {
 		if page == nil {
 			fmt.Printf("Unable to find page \"%s\"\n", indexPath)
 		}
+
 		templateContent := generator.pg.PageToTemplateContent(page)
 
 		return IndexTemplateContent{
@@ -100,9 +104,10 @@ func New(cfg *config.Config, verbose bool) (*Generator, error) {
 
 	funcMap := defineFuncs(generator)
 	templates := template.New(funcMap)
+
 	err = templates.LoadTemplates(path.Join(srcDir, "templates"))
 	if err != nil {
-		return nil, err
+		return nil, utils.PassErr(err)
 	}
 
 	generator.Tmpl = templates
@@ -118,7 +123,7 @@ func New(cfg *config.Config, verbose bool) (*Generator, error) {
 		hierarchy: generator.hierarchy,
 	}
 
-	return generator, err
+	return generator, utils.PassErr(err)
 }
 
 func (g *Generator) Println(args ...any) {
@@ -134,14 +139,17 @@ func (g *Generator) Printf(format string, args ...any) {
 }
 
 func (g *Generator) ClearOutputDirectory() error {
+	ef := utils.ErrorFormatter("generator clearing output directory problem")
+
 	dir, err := os.ReadDir(g.Config.OutputDirectoryAbsolute())
 	if err != nil {
-		return err
+		return ef.WrapErr(err)
 	}
+
 	for _, d := range dir {
 		err = os.RemoveAll(path.Join(g.Config.OutputDirectoryAbsolute(), d.Name()))
 		if err != nil {
-			return err
+			return ef.WrapErr(err)
 		}
 	}
 
@@ -154,92 +162,115 @@ func (g *Generator) shouldRunPreBuild() bool {
 
 func (g *Generator) runPreBuild() error {
 	g.Println("Running pre-build command...")
+
 	return g.runBuildCommand(g.Config.PreBuildCmd)
 }
 
 func commandAndArgs(cmd string) (string, []string) {
 	parts := strings.Split(cmd, " ")
+
 	return parts[0], parts[1:]
 }
 
-func (g *Generator) runBuildCommand(cmd string) error {
-	command, args := commandAndArgs(cmd)
-	cm := exec.Command(command, args...)
-	cm.Env = os.Environ()
-	cm.Dir = g.Config.RootDirectory()
-	g.Printf("Running command: %s %v\n", command, args)
-	cm.Env = append(cm.Env, fmt.Sprintf("ASSG_ROOT=%s", g.Config.RootDirectory()))
-	cm.Env = append(cm.Env, fmt.Sprintf("ASSG_CONTENT=%s", g.Config.ContentDirectoryAbsolute()))
-	cm.Env = append(cm.Env, fmt.Sprintf("ASSG_OUTPUT=%s", g.Config.OutputDirectoryAbsolute()))
-	cm.Stdout = os.Stdout
-	cm.Stderr = os.Stderr
-
-	return cm.Run()
-}
-
-func (g *Generator) Build(now time.Time) error {
-	if g.shouldRunPreBuild() {
-		err := g.runPreBuild()
+func runFuncsUntilErr(fns ...func() error) error {
+	var err error
+	for _, fn := range fns {
+		err = fn()
 		if err != nil {
-			return err
-		}
-	}
-
-	err := g.hierarchy.GatherContent(g.Config.ContentDirectoryAbsolute())
-	if err != nil {
-		return err
-	}
-
-	g.Println("\nBuilding site...")
-	for _, node := range g.hierarchy.Pages {
-		err := g.pg.GeneratePage(node.Page, now)
-		if err != nil {
-			return err
-		}
-	}
-
-	g.Println("\nCopying static files...")
-	err = g.CopyStaticFiles()
-	if err != nil {
-		return err
-	}
-
-	err = g.ag.GenerateFeeds(now)
-	if err != nil {
-		fmt.Println("IT ERRORd!")
-		fmt.Println(err)
-		return err
-	}
-
-	if g.Config.Sitemap {
-		err := g.GenerateSitemap()
-		if err != nil {
-			return err
-		}
-	}
-
-	if g.shouldRunPostBuild() {
-		err := g.runPostBuild()
-		if err != nil {
-			return err
+			return utils.PassErr(err)
 		}
 	}
 
 	return nil
 }
 
+func (g *Generator) runBuildCommand(cmd string) error {
+	command, args := commandAndArgs(cmd)
+	cm := exec.CommandContext(context.Background(), command, args...)
+	cm.Env = os.Environ()
+	cm.Dir = g.Config.RootDirectory()
+	g.Printf("Running command: %s %v\n", command, args)
+	cm.Env = append(cm.Env, "ASSG_ROOT="+g.Config.RootDirectory())
+	cm.Env = append(cm.Env, "ASSG_CONTENT="+g.Config.ContentDirectoryAbsolute())
+	cm.Env = append(cm.Env, "ASSG_OUTPUT="+g.Config.OutputDirectoryAbsolute())
+	cm.Stdout = os.Stdout
+	cm.Stderr = os.Stderr
+
+	return utils.WrapIfErr("running build command problem", cm.Run())
+}
+
+func (g *Generator) Build(now time.Time) error {
+	ef := utils.ErrorFormatter("Build()")
+
+	if g.shouldRunPreBuild() {
+		err := g.runPreBuild()
+		if err != nil {
+			return ef.WrapErr(err)
+		}
+	}
+
+	err := g.hierarchy.GatherContent(g.Config.ContentDirectoryAbsolute())
+	if err != nil {
+		return ef.WrapErr(err)
+	}
+
+	g.Println("\nBuilding site...")
+
+	for _, node := range g.hierarchy.Pages {
+		err := g.pg.GeneratePage(node.Page, now)
+		if err != nil {
+			return ef.WrapErr(err)
+		}
+	}
+
+	g.Println("\nCopying static files...")
+
+	err = runFuncsUntilErr(
+		g.CopyStaticFiles,
+		func() error {
+			return utils.PassErr(g.ag.GenerateFeeds(now))
+		},
+		func() error {
+			if g.Config.Sitemap {
+				err := g.GenerateSitemap()
+				if err != nil {
+					return utils.PassErr(err)
+				}
+			}
+
+			return nil
+		},
+		func() error {
+			if g.shouldRunPostBuild() {
+				err := g.runPostBuild()
+				if err != nil {
+					return utils.PassErr(err)
+				}
+			}
+
+			return nil
+		},
+	)
+
+	return ef.WrapIfErr(err)
+}
+
 func (g *Generator) CopyStaticFiles() error {
+	ef := utils.ErrorFormatter("generator copy static files problem")
+
 	for relPath, fullPath := range g.hierarchy.StaticFiles {
 		destinationPath := g.OutputPath(relPath)
+
 		err := os.MkdirAll(filepath.Dir(destinationPath), 0755)
 		if err != nil {
-			return err
+			return ef.WrapErr(err)
 		}
 
 		g.Printf("  Copying %s to %s\n", fullPath, destinationPath)
+
 		err = copyFile(fullPath, destinationPath)
 		if err != nil {
-			return err
+			return ef.WrapErr(err)
 		}
 	}
 
@@ -252,6 +283,7 @@ func (g *Generator) shouldRunPostBuild() bool {
 
 func (g *Generator) runPostBuild() error {
 	g.Println("Running post-build command...")
+
 	return g.runBuildCommand(g.Config.PostBuildCmd)
 }
 
@@ -260,6 +292,7 @@ var compareAlpha = func(a, b string) int {
 }
 
 func (g *Generator) GenerateSitemap() error {
+	ef := utils.ErrorFormatter("sitemap generation error")
 	sitemap := Sitemap{
 		Xmlns: "http://www.sitemaps.org/schemas/sitemap/0.9",
 		Urls:  make([]*SitemapUrl, 0),
@@ -267,6 +300,7 @@ func (g *Generator) GenerateSitemap() error {
 
 	// Gather URLs
 	slices.SortStableFunc(g.renderedPaths, compareAlpha)
+
 	for _, path := range g.renderedPaths {
 		sitemap.Urls = append(sitemap.Urls, &SitemapUrl{
 			Loc: g.FullUrl(path),
@@ -277,18 +311,18 @@ func (g *Generator) GenerateSitemap() error {
 
 	sitemapFile, err := os.OpenFile(sitemapFilePath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
 	if err != nil {
-		return err
+		return ef.WrapErr(err)
 	}
 
 	err = sitemap.WriteXML(sitemapFile)
 	if err != nil {
-		return err
+		return ef.WrapErr(err)
 	}
 
-	return sitemapFile.Close()
+	return ef.WrapIfErr(sitemapFile.Close())
 }
 
-const DEFAULT_TEMPLATE = "default.html"
+const DefaultTemplate = "default.html"
 
 func (g *Generator) OutputPath(endPath string) string {
 	return path.Join(g.Config.OutputDirectoryAbsolute(), endPath)
@@ -383,7 +417,7 @@ func copyFile(from, to string) error {
 	// open source file for reading
 	source, err := os.OpenFile(from, os.O_RDONLY, 0600)
 	if err != nil {
-		return err
+		return utils.PassErr(err)
 	}
 	defer func() {
 		err = errors.Join(source.Close(), err)
@@ -392,7 +426,7 @@ func copyFile(from, to string) error {
 	// open destinationPath for writing
 	destination, err := os.OpenFile(to, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
 	if err != nil {
-		return err
+		return utils.PassErr(err)
 	}
 	defer func() {
 		err = errors.Join(destination.Close(), err)
@@ -401,11 +435,12 @@ func copyFile(from, to string) error {
 	// copy file
 	_, err = destination.ReadFrom(source)
 
-	return err
+	return utils.PassErr(err)
 }
 
 func slashPath(path string) string {
 	tmp := filepath.ToSlash(path)
+
 	length := len(tmp)
 	if length > 0 && tmp[length-1] != '/' {
 		return tmp + "/"

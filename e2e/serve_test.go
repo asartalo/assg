@@ -1,4 +1,4 @@
-package e2e
+package e2e_test
 
 import (
 	"context"
@@ -35,6 +35,7 @@ func TestServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	fixturesDirectory := path.Join(cwd, "fixtures")
 
 	// Start the test server
@@ -49,21 +50,24 @@ func TestServer(t *testing.T) {
 	}()
 
 	log.Println("Server started")
+
 	defer func() {
 		srv.Stop()
+
 		if err != nil {
 			t.Fatal(err)
 		}
 	}()
+
 	<-ready
 
 	log.Println("Checking the site")
 	// Run the browser
 	var result string
+
 	resp, err := chromedp.RunResponse(ctx,
 		chromedp.Navigate("http://localhost:8181/"),
 	)
-
 	if err != nil {
 		t.Fatal(err)
 	}
