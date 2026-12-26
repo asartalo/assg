@@ -138,5 +138,5 @@ func (r *RecursiveWatcher) start() {
 }
 
 func (r *RecursiveWatcher) Close() error {
-	return utils.WrapIfErr("recursive watcher error: %v", r.watcher.Close())
+	return utils.WrapIfErr("recursive watcher", r.watcher.Close())
 }

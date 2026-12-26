@@ -125,7 +125,7 @@ func Load(filename string) (*Config, error) {
 
 	_, err := toml.DecodeFile(filename, &config)
 	if err != nil {
-		return nil, utils.WrapIfErr("Load()", err)
+		return nil, utils.WrapErr("load", err)
 	}
 
 	config.rootDirectory = filepath.Dir(filename)

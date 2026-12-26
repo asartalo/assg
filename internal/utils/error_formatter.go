@@ -35,18 +35,18 @@ func PassErr(err error) error {
 	return err
 }
 
-// WrapIfErr is a generic ErrorFormatter.WrapIferr().
-func WrapIfErr(format string, err error, a ...any) error {
+// WrapIfErr is a generic ErrorFormatter.WrapErr().
+func WrapIfErr(prefix string, err error, a ...any) error {
 	if err == nil {
 		return nil
 	}
 
-	return WrapErr(format, err, a...)
+	return WrapErr(prefix, err, a...)
 }
 
-// WrapErr is a generic ErrorFormatter.Wraperr().
+// WrapErr is a generic ErrorFormatter.Wrapper().
 //
 // For one-offs.
-func WrapErr(format string, err error, a ...any) error {
-	return fmt.Errorf(format, append([]any{err}, a...)...)
+func WrapErr(prefix string, err error, a ...any) error {
+	return fmt.Errorf(prefix+": %w", append([]any{err}, a...)...)
 }

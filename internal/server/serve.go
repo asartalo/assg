@@ -40,7 +40,7 @@ type LrWrap struct {
 func (l *LrWrap) ListenAndServe() error {
 	<-l.ReadyCh
 
-	return utils.WrapIfErr("live reload wrapper server error: %v", l.lr.ListenAndServe())
+	return utils.WrapIfErr("live reload wrapper server", l.lr.ListenAndServe())
 }
 
 func (l *LrWrap) Reload(file string) {
