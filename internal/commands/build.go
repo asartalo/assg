@@ -1,3 +1,4 @@
+// Package commands contain commands for the project
 package commands
 
 import (
@@ -9,10 +10,13 @@ import (
 	"codeberg.org/asartalo/assg/internal/utils"
 )
 
+// Build is a command for building the site.
 func Build(srcDir, outputDir string, includeDrafts bool, verbose bool, now time.Time) error {
+	erfmt := utils.ErrorFormatter("build")
+
 	config, err := config.Load(path.Join(srcDir, "config.toml"))
 	if err != nil {
-		return utils.PassErr(err)
+		return erfmt.WrapErr(err)
 	}
 
 	if outputDir != "" {
@@ -23,8 +27,8 @@ func Build(srcDir, outputDir string, includeDrafts bool, verbose bool, now time.
 
 	gen, err := generator.New(config, verbose)
 	if err != nil {
-		return utils.PassErr(err)
+		return erfmt.WrapErr(err)
 	}
 
-	return utils.PassErr(gen.Build(now))
+	return erfmt.WrapIfErr(gen.Build(now))
 }
