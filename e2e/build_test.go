@@ -1,6 +1,7 @@
 package e2e_test
 
 import (
+	"context"
 	"os"
 	"path"
 	"testing"
@@ -56,7 +57,8 @@ func RunBuildTest(t *testing.T, fixture string, verbose bool) {
 	now, err := time.Parse(time.RFC3339, "2024-03-01T10:00:00Z")
 	r.NoError(err)
 
-	err = commands.Build(siteDir, publicDir, false, verbose, now)
+	ctx := context.Background()
+	err = commands.Build(ctx, siteDir, publicDir, false, verbose, now)
 	r.NoError(err)
 
 	e2e.AssertDirContents(t, expectedDir, publicDir)

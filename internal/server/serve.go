@@ -18,7 +18,7 @@ import (
 	"github.com/jaschaephraim/lrserver"
 )
 
-func buildForServer(config *config.Config, now time.Time, verbose bool) error {
+func buildForServer(ctx context.Context, config *config.Config, now time.Time, verbose bool) error {
 	ef := utils.ErrorFormatter("Building site for server error")
 
 	log.Println("Building site...")
@@ -28,7 +28,7 @@ func buildForServer(config *config.Config, now time.Time, verbose bool) error {
 		return ef.WrapErr(err)
 	}
 
-	return ef.WrapIfErr(gen.Build(now))
+	return ef.WrapIfErr(gen.Build(ctx, now))
 }
 
 type LrWrap struct {
@@ -77,9 +77,9 @@ func createLiveReloadServer() *LrWrap {
 	}
 }
 
-func (s *Server) createServerBuilder(config *config.Config) func() {
+func (s *Server) createServerBuilder(ctx context.Context, config *config.Config) func() {
 	return func() {
-		err := buildForServer(config, time.Now(), s.verbose)
+		err := buildForServer(ctx, config, time.Now(), s.verbose)
 		if err != nil {
 			// Build errors only need to be logged
 			log.Println(err)
@@ -101,7 +101,7 @@ func (s *Server) createMainServer(config *config.Config) *http.Server {
 	return srv
 }
 
-func (s *Server) Start(ready chan bool) error {
+func (s *Server) Start(ctx context.Context, ready chan bool) error {
 	srcDir := s.SrcDir
 
 	config, err := LoadServeConfiguration(srcDir, s.Config.IncludeDrafts)
@@ -137,7 +137,7 @@ func (s *Server) Start(ready chan bool) error {
 	ignoreList := append([]string{serveDirectory}, config.ServerConfig.WatchIgnore...)
 	log.Printf("Ignoring: %v\n", ignoreList)
 
-	buildIt := s.createServerBuilder(config)
+	buildIt := s.createServerBuilder(ctx, config)
 
 	watcher, err := NewRecursiveWatcher(srcDir, ignoreList, func(eventName string) {
 		buildIt()
@@ -175,7 +175,7 @@ func (s *Server) Start(ready chan bool) error {
 	<-s.done
 	log.Println("Shutting down server...")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	cleanupFn := func() {
 		// extra handling here
 		logJoinErr(watcher.Close(), "Failed to close watcher cleanly:%v+")

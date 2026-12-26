@@ -160,10 +160,10 @@ func (g *Generator) shouldRunPreBuild() bool {
 	return g.Config.PreBuildCmd != "" && !g.Config.DevMode
 }
 
-func (g *Generator) runPreBuild() error {
+func (g *Generator) runPreBuild(ctx context.Context) error {
 	g.Println("Running pre-build command...")
 
-	return g.runBuildCommand(g.Config.PreBuildCmd)
+	return g.runBuildCommand(ctx, g.Config.PreBuildCmd)
 }
 
 func commandAndArgs(cmd string) (string, []string) {
@@ -184,9 +184,9 @@ func runFuncsUntilErr(fns ...func() error) error {
 	return nil
 }
 
-func (g *Generator) runBuildCommand(cmd string) error {
+func (g *Generator) runBuildCommand(ctx context.Context, cmd string) error {
 	command, args := commandAndArgs(cmd)
-	cm := exec.CommandContext(context.Background(), command, args...)
+	cm := exec.CommandContext(ctx, command, args...)
 	cm.Env = os.Environ()
 	cm.Dir = g.Config.RootDirectory()
 	g.Printf("Running command: %s %v\n", command, args)
@@ -199,28 +199,43 @@ func (g *Generator) runBuildCommand(cmd string) error {
 	return utils.WrapIfErr("running build command problem", cm.Run())
 }
 
-func (g *Generator) Build(now time.Time) error {
+func (g *Generator) generatePages(ctx context.Context, pages PageMap, now time.Time) error {
+	for _, node := range pages {
+		select {
+		case <-ctx.Done():
+			return utils.PassErr(ctx.Err())
+		default:
+		}
+
+		err := g.pg.GeneratePage(node.Page, now)
+		if err != nil {
+			return utils.PassErr(err)
+		}
+	}
+
+	return nil
+}
+
+func (g *Generator) Build(ctx context.Context, now time.Time) error {
 	ef := utils.ErrorFormatter("Build()")
 
 	if g.shouldRunPreBuild() {
-		err := g.runPreBuild()
+		err := g.runPreBuild(ctx)
 		if err != nil {
 			return ef.WrapErr(err)
 		}
 	}
 
-	err := g.hierarchy.GatherContent(g.Config.ContentDirectoryAbsolute())
+	err := g.hierarchy.GatherContent(ctx, g.Config.ContentDirectoryAbsolute())
 	if err != nil {
 		return ef.WrapErr(err)
 	}
 
 	g.Println("\nBuilding site...")
 
-	for _, node := range g.hierarchy.Pages {
-		err := g.pg.GeneratePage(node.Page, now)
-		if err != nil {
-			return ef.WrapErr(err)
-		}
+	err = g.generatePages(ctx, g.hierarchy.Pages, now)
+	if err != nil {
+		return ef.WrapErr(err)
 	}
 
 	g.Println("\nCopying static files...")
@@ -242,7 +257,7 @@ func (g *Generator) Build(now time.Time) error {
 		},
 		func() error {
 			if g.shouldRunPostBuild() {
-				err := g.runPostBuild()
+				err := g.runPostBuild(ctx)
 				if err != nil {
 					return utils.PassErr(err)
 				}
@@ -281,10 +296,10 @@ func (g *Generator) shouldRunPostBuild() bool {
 	return g.Config.PostBuildCmd != "" && !g.Config.DevMode
 }
 
-func (g *Generator) runPostBuild() error {
+func (g *Generator) runPostBuild(ctx context.Context) error {
 	g.Println("Running post-build command...")
 
-	return g.runBuildCommand(g.Config.PostBuildCmd)
+	return g.runBuildCommand(ctx, g.Config.PostBuildCmd)
 }
 
 var compareAlpha = func(a, b string) int {

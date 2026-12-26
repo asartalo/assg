@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"os"
 	"os/signal"
 	"syscall"
@@ -9,7 +10,7 @@ import (
 	"codeberg.org/asartalo/assg/internal/utils"
 )
 
-func Serve(srcDir string, includeDrafts bool, verbose bool) error {
+func Serve(ctx context.Context, srcDir string, includeDrafts bool, verbose bool) error {
 	ready := make(chan bool)
 	stopSignal := make(chan os.Signal, 1)
 	errorChannel := make(chan error)
@@ -28,7 +29,7 @@ func Serve(srcDir string, includeDrafts bool, verbose bool) error {
 	}()
 
 	go func() {
-		err := srv.Start(ready)
+		err := srv.Start(ctx, ready)
 		errorChannel <- err
 	}()
 

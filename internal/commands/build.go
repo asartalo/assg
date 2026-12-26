@@ -2,6 +2,7 @@
 package commands
 
 import (
+	"context"
 	"path"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 )
 
 // Build is a command for building the site.
-func Build(srcDir, outputDir string, includeDrafts bool, verbose bool, now time.Time) error {
+func Build(ctx context.Context, srcDir, outputDir string, includeDrafts bool, verbose bool, now time.Time) error {
 	erfmt := utils.ErrorFormatter("build")
 
 	config, err := config.Load(path.Join(srcDir, "config.toml"))
@@ -30,5 +31,5 @@ func Build(srcDir, outputDir string, includeDrafts bool, verbose bool, now time.
 		return erfmt.WrapErr(err)
 	}
 
-	return erfmt.WrapIfErr(gen.Build(now))
+	return erfmt.WrapIfErr(gen.Build(ctx, now))
 }

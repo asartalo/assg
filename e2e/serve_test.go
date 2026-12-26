@@ -46,7 +46,7 @@ func TestServer(t *testing.T) {
 
 	ready := make(chan bool)
 	go func() {
-		err = srv.Start(ready)
+		err = srv.Start(ctx, ready)
 	}()
 
 	log.Println("Server started")

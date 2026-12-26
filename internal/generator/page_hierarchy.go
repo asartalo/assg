@@ -2,6 +2,7 @@ package generator
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -19,8 +20,10 @@ type ContentNode struct {
 
 type TermMap map[string][]*content.WebPage
 
+type PageMap = map[string]*ContentNode
+
 type ContentHierarchy struct {
-	Pages         map[string]*ContentNode
+	Pages         PageMap
 	Taxonomies    map[string]TermMap
 	TaxonomyPage  map[string]*content.WebPage
 	childrenCache map[string][]*content.WebPage
@@ -90,12 +93,18 @@ func (ph *ContentHierarchy) AddPage(page *content.WebPage) {
 	}
 }
 
-func (ph *ContentHierarchy) GatherContent(contentDir string) error {
+func (ph *ContentHierarchy) GatherContent(ctx context.Context, contentDir string) error {
 	ef := utils.ErrorFormatter("content hierarchy gather content problem")
 
 	ph.Clear()
 
 	err := filepath.WalkDir(contentDir, func(contentPath string, info fs.DirEntry, err error) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+
 		if err != nil {
 			return utils.PassErr(err)
 		}

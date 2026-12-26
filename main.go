@@ -41,7 +41,7 @@ var buildCmd = &cobra.Command{
 
 		outputDir := filepath.Join(srcDir, "public")
 
-		err = commands.Build(srcDir, outputDir, false, verbose, time.Now())
+		err = commands.Build(cmd.Context(), srcDir, outputDir, false, verbose, time.Now())
 		if err != nil {
 			fmt.Println("Error:", err)
 
@@ -62,7 +62,9 @@ var serveCmd = &cobra.Command{
 			return
 		}
 
-		err = commands.Serve(srcDir, false, verbose)
+		ctx := cmd.Context()
+
+		err = commands.Serve(ctx, srcDir, false, verbose)
 		if err != nil {
 			fmt.Println("Error:", err)
 
